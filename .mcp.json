@@ -17,6 +17,13 @@
       "env": {
         "ADO_MCP_AUTH_TOKEN": "${ADO_MCP_AUTH_TOKEN}"
       }
+    },
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@0.0.86"
+      ]
     }
   }
 }

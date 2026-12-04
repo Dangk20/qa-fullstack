@@ -83,7 +83,9 @@ claude
 
 ### 2.4 Verificar
 
-Dentro de Claude Code: `/mcp` → debe verse **azure-devops: connected**.
+Dentro de Claude Code: `/mcp` → deben verse **azure-devops: connected** y **playwright: connected**.
+El MCP de Playwright no necesita token: lo usan los agentes `playwright-test-*` para navegar la app.
+Abre el Google Chrome que tengas instalado; si no tienes Chrome, instálalo antes de usar esos agentes.
 Si falla: PAT vencido/sin scope, o no exportaste la variable en esa terminal.
 
 ---
