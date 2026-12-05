@@ -69,9 +69,19 @@ Luego, sobre el conjunto reunido, aplicar **dos filtros** (reglas de la guía):
    end-to-end. De esa visión salen, sobre todo, los **casos de integración**.
 3. **Verificar que la funcionalidad está en el ambiente** (requisito de cada caso).
    Si no se puede confirmar, anotarlo como advertencia en el resumen.
-4. **Traducir nombres internos a UI real** (siglas/códigos internos → labels
+4. **Revisar los criterios antes de diseñar** (guía §"5. Revisar los criterios"): numerarlos
+   `CA1…` y marcar cada uno **comprobable** o **ambiguo** (sin oráculo, contradictorio, apoyado
+   en una HU removida). Los ambiguos → pregunta con dueño + hallazgo de calidad (severidad).
+5. **Traducir nombres internos a UI real** (siglas/códigos internos → labels
    visibles); alimenta la línea `(Ruta) … >> Inicio / <Módulo> / <Submódulo> / <Opción>`.
    Si el mapeo no es evidente, marcarlo como duda para QA en vez de inventarlo.
+6. **Auditar las precondiciones (lo existente contra lo necesario)** (guía §"Auditoría de precondiciones"):
+   por caso, qué registros deben existir antes, qué módulo y qué HU los producen; inventariar el repo del
+   proyecto con `rg -i --hidden` (siembras por API, specs, page objects, `Casos de Prueba/**`); clasificar
+   `api`/`ui`/`caso`/`brecha` con `requiere` (nunca «puede preexistir»: hay borrados de BD; lo que se elige
+   en un combo y no tiene siembra por API es vacío → crear la data propia por API). Para cada **brecha**,
+   buscar la HU productora en Azure (vigente) y **diseñar su caso** en el lote de ese módulo; no queda como
+   nota. En un repo sin nada, todo es brecha y el orden de construcción dice por dónde empezar.
 
 ## Fase 3 — Derivar los casos (según la guía)
 
@@ -81,12 +91,19 @@ Para la funcionalidad, derivar **como mínimo**:
 - **1 Negativo robusto** que agrupa como `(Checkpoint X — …)` sucesivos los
   obligatorios y las validaciones genéricas que **apliquen**: formato, longitud
   (mín/máx), tipo de dato, caracteres especiales, nulos/vacíos, reglas entre campos
-  y seguridad básica (inputs maliciosos simples) → `Regresión, Automatización`.
+  y seguridad básica (inputs maliciosos simples) → `Regresión, Automatización`. Un checkpoint
+  por **partición inválida**; en números y fechas, los **valores límite** declarados (mín−1, mín,
+  máx, máx+1).
 - **1 Alterno por cada opción que cambie el comportamiento** (formulario, regla,
   registro o cálculo). Nunca agrupar variantes de comportamiento.
 - **1 Integración por cada criterio de aceptación que nombre otro módulo** (campo que
   se alimenta de otro módulo, o cadena intermodular de registros previos); con varias
   HU, los flujos end-to-end entre ellas.
+- **Si aplican:** alterno de **acceso a datos ajenos** e **invariantes** (doble envío no
+  duplica). **No funcional** solo si la HU lo declara; si no, «no aplica» con razón.
+
+Cada caso declara los **criterios** que verifica y su **riesgo** (`Riesgo-Alto|Medio|Bajo` en
+Propósito = probabilidad × impacto); el riesgo alto se diseña a fondo y se automatiza primero.
 
 Reglas duras: datos **realistas** (nunca `test`/`123`/`01/01/2026`); cada caso
 **autónomo**; resultados esperados **literales** (mensaje/estado exacto) como oráculo;
@@ -130,8 +147,15 @@ Casos de prueba ID | Nombre del escenario | Paso a paso | Resultado esperado | H
   El script (usa `exceljs`; correr `npm install` una vez) escribe el bloque, congela
   la cabecera, aplica formato y **crea las carpetas del destino**. Si el `.xlsx` del
   módulo **ya existe, AÑADE** los casos nuevos de-duplicando por `Casos de prueba ID`
-  (no sobreescribe; usar `--overwrite` solo para regenerar desde cero). Borrar el
-  `.json` temporal al terminar.
+  (no sobreescribe; usar `--overwrite` solo para regenerar desde cero).
+- **Informe de diseño (siempre):** con el JSON en forma de **objeto** `{ modulo, fecha, hus, casos }`
+  (guía §"Informe de diseño"), correr además:
+
+  ```
+  node scripts/casos-prueba/json-a-informe.js <temp.json> "Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/"
+  ```
+
+  Borrar el `.json` temporal al terminar.
 - **Ruta de salida (default): un `.xlsx` CONSOLIDADO por MÓDULO** →
   `Casos de Prueba/<Módulo>/<Módulo>-Casos-Consolidado.xlsx` (ej.
   `Casos de Prueba/Clientes/Clientes-Casos-Consolidado.xlsx`), como en rdt_qa_e2e. **Todas
@@ -151,15 +175,21 @@ en pantalla; cada caso con su `Auto-A..D`; categorías de cobertura cubiertas o 
 
 Luego entregar:
 
-1. La **ruta del `.xlsx`** generado.
+1. **Las tres piezas del entregable** (guía §"Estructura de entrega"):
+   - el **`.xlsx`** consolidado (7 columnas, para Cubofish);
+   - el **informe padre** `Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/README.md`;
+   - **un `.md` por escenario** en esa carpeta, enlazados por sus dependencias (*Depende de* / *Lo usan*).
+   Las tres salen del mismo JSON; si falta una, la entrega está incompleta.
 2. **Resumen:** casos por tipo (Feliz/Negativo/Alterno/Integración) por HU; **HU omitidas** por
    estado/versión (con motivo).
-3. **Cuadro de cobertura** por funcionalidad: categorías **cubierto / parcial / sin cubrir** y la
-   **cobertura estimada** (ej. "80% · con 2 casos más, 100%"). Honesto: no marcar como cubierto lo
-   que no se diseñó.
-4. **Preguntas abiertas con dueño:** cada duda con su destinatario (**Analista/Dev**) y **qué casos
+3. **Cobertura por capas** por HU: criterios, datos inválidos, bordes, seguridad y no funcional, cada
+   una con «X de Y» y su faltante (nunca «100 %» sin decir de qué). Honesto: no marcar cubierto lo no
+   diseñado; «no aplica» siempre con razón. Más la tabla de casos por **riesgo**.
+4. **Mapa de precondiciones:** cuántas hay por estado (✅/🟡/❌), el **orden de construcción** y la
+   acción de cada vacío; avisar que los nodos de `Casos de Prueba/_precondiciones/` y `_modulos/` se actualizaron.
+5. **Preguntas abiertas con dueño:** cada duda con su destinatario (**Analista/Dev**) y **qué casos
    dependen** de la respuesta (en vez de "duda para QA" suelta).
-5. **No hacer push** — a lo sumo `git add` + `git commit` si el usuario lo pide; el `git push`
+6. **No hacer push** — a lo sumo `git add` + `git commit` si el usuario lo pide; el `git push`
    siempre lo hace el usuario.
 
 > El `.xlsx` se publica luego a Cubofish con **`/push-cubofish`** (crea Plan → Suite →

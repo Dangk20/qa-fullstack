@@ -44,6 +44,10 @@ Antes de diseñar:
   la cerrada y se lee la entregada.
 - **Con varias HU, primero la visión end-to-end** (cómo se encadenan, dependencias,
   flujos completos) y **luego** se derivan los casos — de ahí salen las integraciones.
+- **Revisar los criterios ANTES de diseñar** (guía §"5. Revisar los criterios"): numerarlos
+  `CA1…` y marcar cada uno **comprobable** (se escribe como Dado/Cuando/Entonces con oráculo
+  observable) o **ambiguo** (sin oráculo, contradictorio o apoyado en una HU removida). El
+  ambiguo no se inventa: va como **pregunta con dueño** + **hallazgo de calidad de la HU**.
 
 ## Qué casos derivar de cada HU (resumen operativo)
 
@@ -54,10 +58,20 @@ De cada HU se derivan **como mínimo**:
   las validaciones genéricas que **apliquen** —formato, longitud (mín/máx), tipo de
   dato, caracteres especiales, nulos/vacíos, reglas entre campos y seguridad básica
   (inputs maliciosos simples)— cada uno con su mensaje literal (`Regresión, Automatización`).
+  Un checkpoint por **partición inválida** identificada, y en números y fechas los **valores
+  límite** declarados: mín−1, mín, máx, máx+1.
 - **1 Alterno por cada opción que cambie el comportamiento** (formulario, regla,
   registro o cálculo). Variantes de comportamiento **nunca** se agrupan.
 - **1 Integración por cada criterio de aceptación que nombre otro módulo** (campo que
   se alimenta de otro módulo, o cadena intermodular de registros previos).
+- **Si aplican:** un alterno de **acceso a datos ajenos** (otro usuario/negocio no ve ni edita
+  el registro, tampoco por la ruta directa) y las **invariantes** (pulsar Crear dos veces no
+  crea dos registros). **No funcional** solo si la HU lo declara; si no, «no aplica» con razón.
+
+**Cada caso declara qué criterio(s) verifica** (`criterios: ["CA1"]` en el JSON) y lleva su
+**riesgo** en Propósito: `Riesgo-Alto|Medio|Bajo` = probabilidad de falla × impacto (dinero,
+datos personales, regulatorio, otro módulo). El riesgo alto se diseña a fondo (bordes
+completos, datos ajenos) y se automatiza primero. Detalle: guía §"Riesgo".
 
 No se inventan reglas de negocio: se derivan de la HU. Si algo funcional/regulatorio
 no está claro en la HU, **se marca como duda para QA**, no se asume.
@@ -66,6 +80,32 @@ no está claro en la HU, **se marca como duda para QA**, no se asume.
 acceso) — se omiten o se redactan contra la UI si el resultado es observable ahí;
 lo no observable se anota como "no cubierto: requiere BD". Tampoco se duplican
 casos: validaciones que comparten flujo y oráculo se unifican en uno.
+
+## Auditoría de precondiciones y grafo de módulos
+
+Por cada caso, listar sus precondiciones (registro, módulo productor, HU productora), **inventariar el
+repo** (`rg -i --hidden` en siembras, specs, POMs y `Casos de Prueba/**`) y clasificarlas
+`api` / `ui` / `caso` / `brecha`, con `requiere` entre ellas. No hay «puede preexistir» (hay borrados
+de BD): lo que se elige de un combo se marca `seleccion: true`, y si no tiene siembra por API es vacío y se
+recomienda crear la data propia por API. Una brecha no se deja anotada:
+se lee su HU productora en Azure, se genera su caso en el lote de ese módulo y se pone su `accion`.
+En un repo sin nada, todo es brecha y el **orden de construcción** del informe es el plan de arranque.
+Detalle: guía §"Auditoría de precondiciones". El generador escribe los nodos compartidos en
+`Casos de Prueba/_precondiciones/` y `Casos de Prueba/_modulos/`. Ese es el grafo de Obsidian
+módulo → precondición → escenario.
+
+## Entregable — siempre tres piezas
+
+Cada `/generar-casos` entrega, en `Casos de Prueba/<Módulo>/`:
+
+| # | Pieza | Para qué |
+|---|---|---|
+| 1 | `<Módulo>-Casos-Consolidado.xlsx` | Los casos en 7 columnas: se importa a Cubofish y se ejecuta |
+| 2 | `<Módulo>-Informe-Diseno/README.md` | El informe padre: cobertura por capas, calidad de la HU, criterio → casos, preguntas, lo no cubierto |
+| 3 | `<Módulo>-Informe-Diseno/<CASO-ID>.md` | Un `.md` por escenario, enlazado con sus dependencias (*Depende de* / *Lo usan*) y con propiedades para Obsidian |
+
+Las tres salen del **mismo JSON** (`json-a-xlsx.js` + `json-a-informe.js`), no se editan a mano y no
+se pregunta si generarlas. Una entrega sin alguna de las tres está incompleta.
 
 ## Modelo de salida — Excel `.xlsx`, 7 columnas, bloque por caso
 
@@ -121,6 +161,13 @@ Reglas de las columnas (detalle completo en la guía, sección "Cómo se escribe
   el mismo `<Módulo>.xlsx` (llamando al script una vez por funcionalidad, o con un
   JSON que las incluya). El script congela la cabecera, aplica formato y **crea las
   carpetas del destino**.
+- **Informe de diseño (SIEMPRE, se lee si se quiere):** el JSON va como **objeto**
+  `{ modulo, fecha, hus:[{id, titulo, estado, funcionalidad, criterios, capas, hallazgos,
+  preguntas, no_cubierto}], casos:[…+ criterios, riesgo, tecnica, depende_de, precondiciones] }`
+  (forma completa en la guía §"Informe de diseño"; `json-a-xlsx.js` acepta array u objeto). Con el
+  mismo JSON se corre `node scripts/casos-prueba/json-a-informe.js <in.json>
+  "Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/"`. No se edita a mano y no se pregunta si
+  generarlo: se genera en cada corrida.
 - Tildes, `ñ`, `→` y comas dentro de los pasos van **tal cual** en las celdas: el
   `.xlsx` no depende del locale ni de codificación. Celdas vacías van vacías (no `-`).
 
@@ -135,14 +182,19 @@ Reglas de las columnas (detalle completo en la guía, sección "Cómo se escribe
 4. Derivar los casos (Feliz / Negativo robusto enriquecido / Alternos por
    comportamiento / Integraciones por criterio que nombre otro módulo); omitir los
    que solo se validan en BD y no duplicar. Revisar las **categorías de cobertura** que
-   apliquen y etiquetar cada caso con su **automatizabilidad** `Auto-A..D` en Propósito
-   (ver la guía §"Cobertura, automatizabilidad y auditoría").
+   apliquen y etiquetar cada caso con su **automatizabilidad** `Auto-A..D` y su
+   **riesgo** `Riesgo-*` en Propósito, y con los **criterios** que verifica y sus
+   **precondiciones** auditadas (guía §"Cobertura, automatizabilidad y auditoría", §"Riesgo"
+   y §"Auditoría de precondiciones").
 5. Numerar IDs por funcionalidad y generar/añadir al `.xlsx` **consolidado del módulo**
-   (vía `json-a-xlsx.js`) en `Casos de Prueba/<Módulo>/<Módulo>-Casos-Consolidado.xlsx`.
+   (vía `json-a-xlsx.js`) en `Casos de Prueba/<Módulo>/<Módulo>-Casos-Consolidado.xlsx` **y el
+   informe de diseño** (vía `json-a-informe.js`) en `Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/`
+   (README.md índice + un .md por escenario + nodos compartidos en `_precondiciones/` y `_modulos/`).
 6. **Autoverificar** (reglas +/−, mensajes literales, nada copiado de otra HU, cada caso con
-   `Auto-A..D`) y entregar: ruta del `.xlsx` + resumen por tipo/funcionalidad + **cuadro de
-   cobertura** (cubierto/parcial/sin cubrir, % actual y proyectado) + **preguntas con dueño**
-   (Analista/Dev) + HU omitidas. **No se hace push** (solo el usuario).
+   `Auto-A..D` y `Riesgo-*`, criterios revisados) y entregar: **las tres piezas** + resumen por
+   tipo/funcionalidad/riesgo + **cobertura por capas** (criterios, datos inválidos, bordes,
+   seguridad, no funcional; nunca «100 %» sin decir de qué) + **mapa de precondiciones** con su
+   orden de construcción + **preguntas con dueño** (Analista/Dev) + HU omitidas. **No se hace push** (solo el usuario).
 
 > El comando `/generar-casos <IDs>` ejecuta este procedimiento paso a paso.
 > Para **revisar la cobertura de casos ya existentes**, el comando `/auditar-cobertura` + la skill

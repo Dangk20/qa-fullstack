@@ -17,6 +17,8 @@
  *   --overwrite  reemplaza el archivo en vez de añadir.
  * Crea las carpetas del <out.xlsx> si no existen.
  *
+ * Entrada: array de casos, u objeto { modulo, hus, casos } (el mismo JSON del informe de
+ * diseño, json-a-informe.js; aquí solo se usa `casos` y se ignoran sus campos extra).
  * Forma esperada de cada caso:
  * { id, funcionalidad, nombre, proposito, hus:[...], preconditions, ruta,
  *   ruta_expected, steps:[{action, expected}] }
@@ -86,7 +88,10 @@ async function main() {
   }
   let raw = fs.readFileSync(inPath, 'utf8').trim();
   raw = raw.replace(/^```(json)?/i, '').replace(/```$/, '').trim(); // tolera fences
-  const cases = JSON.parse(raw);
+  const data = JSON.parse(raw);
+  // Acepta el array de casos (formato original) o el objeto { modulo, hus, casos } que también
+  // alimenta el informe de diseño (json-a-informe.js): el .xlsx solo usa `casos`.
+  const cases = Array.isArray(data) ? data : (data.casos || []);
 
   let rows;
   let existingIds = new Set();

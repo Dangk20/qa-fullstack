@@ -13,6 +13,12 @@
 > columna **Funcionalidad** (después de HU relacionada) → modelo de **7 columnas**.
 > El "cerebro" no cambia. Esta guía es la fuente de verdad de la skill
 > `casos-de-prueba` y del comando `/generar-casos`.)*
+> *(v8, 2026-12-04: se alinea con los fundamentos del curso Viernes QA (ISTQB CTFL v4.0.1):
+> **revisar los criterios antes de diseñar**, **cobertura por capas** con la matriz
+> criterio → casos (nunca «100 %» sin decir de qué), **valores límite** en números y fechas,
+> **acceso a datos ajenos**, **invariantes**, **no funcional** declarado, **riesgo**
+> (probabilidad × impacto) como etiqueta `Riesgo-*` en Propósito, y un **informe de diseño
+> `.md`** que se genera siempre junto al `.xlsx`. Las 7 columnas no cambian.)*
 
 ---
 
@@ -90,6 +96,27 @@ funcionalidad de inicio a fin**: cómo se encadenan, qué dependencias hay entre
 ellas, dónde están los flujos completos. **Solo después** se derivan los casos. De
 esa visión salen, sobre todo, los casos de **integración** (los huecos entre HU son
 donde más se rompe la regresión).
+
+### 5. Revisar los criterios antes de diseñar (paso 02 del método)
+
+Antes de escribir un solo caso se **numeran y revisan los criterios de aceptación** de cada
+HU (`CA1`, `CA2`… en el orden en que aparecen; si la HU trae prosa corrida, se atomiza en
+frases comprobables y se dice en el informe que la numeración es nuestra). Cada criterio se
+marca:
+
+- **Comprobable** — se puede escribir como *Dado / Cuando / Entonces* con un resultado
+  observable (un mensaje literal, un estado, un registro). Se diseña.
+- **Ambiguo** — le falta el dato que hace de oráculo («longitud adecuada», «mensaje de
+  error», «según la parametrización»), se contradice con otra parte de la HU o cita una HU
+  removida. **No se inventa el oráculo:** se registra como **pregunta con dueño** y como
+  **hallazgo de calidad de la HU** (severidad alta si cambia qué o cuántos registros se
+  crean; media si deja un resultado esperado sin oráculo; baja si es de redacción). El caso
+  que depende de él se diseña con la lectura más razonable marcada como supuesto, o queda en
+  «no cubierto» hasta la respuesta.
+
+**Por qué:** la IA no sabe qué es un buen caso si el criterio no lo dice. Un criterio ambiguo
+convertido en caso «verde» es un falso 100 % (ISTQB CTFL §4.5.2: los criterios son las
+condiciones de prueba).
 
 ---
 
@@ -174,12 +201,23 @@ formulario— las validaciones genéricas de calidad de dato:
 - **Obligatorios vacíos** → mensaje de campo requerido, no se crea el registro.
 - **Formato** → emails, identificaciones, códigos, fechas mal formadas.
 - **Longitud** → mínimos y máximos de cada campo (incl. 1 carácter y tope+1).
+- **Valores límite en números y fechas** → en montos, cantidades, porcentajes, plazos y
+  fechas se prueban los **cuatro puntos del borde**: mín−1 (rechaza), mín (acepta), máx
+  (acepta), máx+1 (rechaza); en fechas, el día anterior / el mismo día / el siguiente a la
+  regla (p. ej. «vencimiento ≥ hoy»). Solo los bordes que la HU o la parametrización
+  declaran; si el borde no está escrito, es pregunta con dueño, no un número inventado.
 - **Tipo de dato** → texto donde se espera numérico, decimales/negativos indebidos.
 - **Caracteres especiales** → símbolos, tildes/ñ donde el campo no los admite.
 - **Nulos / vacíos / solo-espacios** → el campo rechaza el valor en blanco.
 - **Reglas entre campos** → fechas (vencimiento ≥ constitución ≥ hoy), rangos.
 - **Seguridad básica** → inputs maliciosos simples (p. ej. `<script>`, `' OR 1=1`)
   se rechazan o se neutralizan; el sistema no falla ni los ejecuta.
+
+**Particiones (de dónde salen los checkpoints).** Por cada campo se identifican sus
+**particiones**: la válida y cada **clase inválida** distinta (vacío, formato, tipo, fuera de
+rango, especiales…). Cada partición inválida identificada es un checkpoint; así el negativo
+robusto puede medir «datos inválidos: X de Y» en el informe (ISTQB §4.2.1: el 100 % de
+particiones incluye las inválidas).
 
 Solo se incluyen los que tengan sentido en ese formulario (no se inventan campos).
 Cada checkpoint conserva su **mensaje literal** y permite localizar cuál falló
@@ -246,6 +284,48 @@ redactado, **aumenta la cobertura de tres módulos a la vez**.
 
 > Regla práctica: si para ejecutar tu caso tuviste que "ir antes a otro módulo a
 > dejar algo creado", eso **no es un supuesto**: es parte del caso y se escribe.
+
+---
+
+### Auditoría de precondiciones — lo existente contra lo necesario
+
+Cada precondición de un caso es un nodo que alguien tiene que poder construir. Antes de entregar,
+se audita **qué existe** contra **qué hace falta**. Sirve igual en un repo maduro que en uno vacío:
+en uno vacío todo sale como brecha, y el orden de construcción dice por dónde empezar
+(p. ej. terceros → negocios → cálculos → facturación).
+
+1. **Listar lo necesario.** Por caso, cada registro que debe existir antes de la acción que valida,
+   con el módulo que lo produce y su HU productora. El módulo se saca del flujo intermodular de arriba;
+   la HU, de los criterios («se alimenta desde LDC_HU0004»), y si no está nombrada se busca en Azure por
+   el nombre de la funcionalidad.
+2. **Inventariar lo existente** en el repo, sin suponer rutas: buscar el concepto y sus sinónimos
+   (`rg -i --hidden -g '!node_modules' <concepto>`) en siembras por API, specs, POMs y casos ya diseñados
+   (`Casos de Prueba/**`, `_precondiciones/`).
+3. **Clasificar** cada precondición con un estado:
+
+   | Estado | Significa | Qué se hace |
+   |---|---|---|
+   | `api` ✅ | Hay siembra por API | Se reusa; se cita la función y su archivo |
+   | `ui` 🟡 | Solo hay un spec o POM por UI | Migrar a API: capturar el contrato desde la UI (trace de red) y replicarlo en una siembra por API con su unitaria |
+   | `caso` 🟡 | Hay caso diseñado, sin automatizar | Entra al backlog de automatización |
+   | `brecha` ❌ | No hay nada | Leer la HU productora, **generar su caso** en el lote de ese módulo y automatizar su siembra |
+
+4. **Declarar `requiere`**: qué otras precondiciones necesita cada una (comisión liquidada requiere
+   comisión calculada). Con eso el generador calcula el **orden de construcción** por niveles: nivel 1 =
+   raíces, cada nivel solo necesita lo anterior.
+   **No existe «puede preexistir».** Aunque el registro solo se elija de un combo (un tercero, un negocio,
+   un emisor), en QA hay **borrados de base de datos**: el registro que hoy está mañana no. Se puede
+   mencionar que se elige (`seleccion: true`), pero el estado dice cómo **lo genera nuestra suite**: si
+   hay siembra por API (un helper que lo busca y, si falta, lo crea por API) es `api`; si no, es vacío y se recomienda
+   **crear nuestra propia data por API**.
+5. **Ningún vacío se queda como nota.** Cada 🟡/❌ lleva su `accion` concreta, y la brecha hereda el
+   riesgo del caso que la necesita. Si la HU productora no deja crear el registro, la salida es pedir a
+   QA un registro fijo **declarado** (y aun así se vigila: un borrado lo tumba), nunca operar sobre data ajena en silencio.
+
+El generador escribe los nodos compartidos en `Casos de Prueba/_precondiciones/` y `Casos de Prueba/_modulos/`.
+Cada lote de cualquier módulo **suma** sus enlaces sin borrar los de otros, así que el grafo de
+Obsidian (módulo → precondición → escenario) crece con cada HU diseñada.
+
 
 ---
 
@@ -382,7 +462,20 @@ cobertura de Orden de compra + Compra + Registro de activos en un solo caso:
 
 ---
 
-## Estructura de entrega (.xlsx — modelo final)
+## Estructura de entrega — xlsx + informe padre + un .md por escenario
+
+**Entregable: siempre tres piezas.** Cada `/generar-casos` entrega, en `Casos de Prueba/<Módulo>/`:
+
+| # | Pieza | Para qué |
+|---|---|---|
+| 1 | `<Módulo>-Casos-Consolidado.xlsx` | Los casos en 7 columnas: se importa a Cubofish y se ejecuta |
+| 2 | `<Módulo>-Informe-Diseno/README.md` | El informe padre: cobertura por capas, calidad de la HU, criterio → casos, preguntas, lo no cubierto |
+| 3 | `<Módulo>-Informe-Diseno/<CASO-ID>.md` | Un `.md` por escenario, enlazado con sus dependencias (*Depende de* / *Lo usan*) y con propiedades para Obsidian |
+
+Las tres salen del **mismo JSON** (`json-a-xlsx.js` + `json-a-informe.js`), no se editan a mano y no
+se pregunta si generarlas. Una entrega sin alguna de las tres está incompleta.
+
+### El `.xlsx`
 
 La entrega es un **archivo Excel `.xlsx`** (no CSV): abre limpio de doble clic, sin
 problemas de codificación con tildes/ñ ni con las comas dentro de los pasos, y es
@@ -410,6 +503,71 @@ Casos de Prueba/
   módulo, **añade** los casos nuevos al archivo (de-duplicando por `Casos de prueba
   ID`) en vez de crear archivos sueltos.
 
+### Informe de diseño (`.md`) — se genera siempre, se lee si se quiere
+
+Junto al `.xlsx` se genera **siempre** un informe en Markdown con el porqué del diseño, para
+que el QA lo revise **solo si quiere** (el entregable sigue siendo el `.xlsx`). Se abre con
+vista previa en VS Code o en Azure Repos, y queda en la carpeta del módulo:
+
+```
+Casos de Prueba/<Módulo>/<Módulo>-Casos-Consolidado.xlsx
+Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/
+  README.md            ← índice: cobertura por capas, calidad de la HU, criterio → casos
+  <CASO-ID>.md         ← uno por escenario: qué verifica, depende de / lo usan, pasos
+```
+
+**Un `.md` por escenario, enlazados por sus dependencias.** Cada escenario es su propio documento
+con lo que verifica (criterios y capas), sus dependencias **en los dos sentidos** (*Depende de* y
+*Lo usan*, como enlaces) y sus pasos. Así se revisa o se comenta un escenario sin abrir los demás.
+
+- **Obsidian:** abrir `Casos de Prueba/` como bóveda (*Open folder as vault*). La **vista de grafo**
+  dibuja el árbol de dependencias, y las propiedades YAML de cada `.md` (`tipo`, `riesgo`, `hu`,
+  `criterios`, `depende_de`, `tags`) permiten filtrar y colorear: p. ej. grupo de color con
+  `tag:#riesgo/alto` o `tag:#hu/266387`.
+
+Con `<out>` terminado en `.md`, el script deja el informe en un solo archivo (sin un `.md` por escenario).
+
+Sale del **mismo JSON** que el `.xlsx`, con un script determinista (cero tokens extra al
+renderizar; **no se edita a mano**, se regenera en cada corrida):
+
+```
+node scripts/casos-prueba/json-a-xlsx.js    <casos.json> "<…>-Casos-Consolidado.xlsx"
+node scripts/casos-prueba/json-a-informe.js <casos.json> "<…>-Informe-Diseno/"
+```
+
+Para alimentarlo, el JSON pasa de array a objeto (el `.xlsx` acepta los dos):
+
+```json
+{
+  "modulo": "Tesorería", "fecha": "2026-12-04",
+  "hus": [{
+    "id": "400100", "titulo": "…", "estado": "3. Entregado", "funcionalidad": "…",
+    "criterios":  [{ "id": "CA1", "texto": "…", "estado": "comprobable" },
+                   { "id": "CA3", "texto": "…", "estado": "ambiguo", "nota": "no dice la longitud máxima" }],
+    "capas":      [{ "capa": "Datos inválidos (particiones)", "items": [{ "texto": "con letras", "casos": [] }] },
+                   { "capa": "No funcional", "fuera_de_alcance": "la HU no declara tiempos ni volumen" }],
+    "hallazgos":  [{ "severidad": "media", "texto": "…" }],
+    "preguntas":  [{ "para": "Analista", "texto": "…", "casos": ["TES-CTA-02"] }],
+    "no_cubierto":[{ "texto": "…", "razon": "requiere BD" }]
+  }],
+  "casos": [{ "id": "TES-CTA-01", "…": "campos del .xlsx",
+              "criterios": ["CA1"], "riesgo": "Alto", "tecnica": "valores límite", "depende_de": [] }]
+}
+```
+
+Qué muestra, por HU: **cobertura por capas** (criterios, datos inválidos, bordes, seguridad,
+no funcional), **calidad de la HU** (criterios ambiguos y hallazgos con severidad), la matriz
+**criterio → casos** (los criterios sin caso salen marcados), los **casos ordenados por
+riesgo** con tipo, técnica, automatizabilidad y dependencias, las **preguntas con dueño** y
+**lo que no se cubre** con su razón. Con el informe, el QA retroalimenta el diseño sin abrir
+el `.xlsx` caso por caso.
+
+**Precondiciones en el JSON.** Cada caso puede llevar
+`precondiciones: [{ id, nombre, estado, seleccion, modulo, hu, como, accion, requiere, caso }]` (ver
+§"Auditoría de precondiciones"). El `id` es estable entre módulos (`PRE-<SIGLA>-<entidad>`), así un mismo
+nodo lo comparten todos los casos que lo piden. El informe suma un **Mapa de precondiciones** y un
+**Orden de construcción**.
+
 ### Las 7 columnas (una hoja, encabezados en mayúscula tipo oración)
 
 Cada caso es un **bloque de filas** en la primera hoja del `.xlsx`, con **estas 7
@@ -423,7 +581,7 @@ columnas** (exactamente en este orden):
 | **Resultado esperado** | El resultado observable de cada fila de *Paso a paso*, con textos literales (mensaje/estado). La fila de precondición puede ir sin resultado. |
 | **HU relacionada** | Work Item ID + título de la HU. Solo en la fila cabecera. **Debe estar en el ambiente.** |
 | **Funcionalidad** | Nombre legible de la funcionalidad/feature del caso (ej. `Crear Negocio Fiduciario`). Va **después de HU relacionada**. Distingue funcionalidades dentro del único archivo del módulo. Solo en la fila cabecera. |
-| **Propósito** | Una o más etiquetas (`Cliente`, `Smoke`, `Regresión`, `Automatización`, `Exploratorio`). Solo en la fila cabecera. |
+| **Propósito** | Una o más etiquetas (`Cliente`, `Smoke`, `Regresión`, `Automatización`, `Exploratorio`) + `Auto-A..D` + `Riesgo-Alto/Medio/Bajo`. Solo en la fila cabecera. |
 
 **Layout en bloque.** La **fila cabecera** del caso llena `Casos de prueba ID`,
 `Nombre del escenario`, `HU relacionada`, `Funcionalidad` y `Propósito` (deja *Paso a
@@ -469,7 +627,8 @@ vacías y solo llenan `Paso a paso` + `Resultado esperado`, en este orden: preco
   funcionalidades dentro del único `.xlsx` del módulo. Solo en la fila cabecera.
 - **Propósito:** las etiquetas que apliquen, separadas por coma (`Cliente, Smoke,
   Regresión, Automatización, Exploratorio`), **más** la etiqueta de automatizabilidad
-  `Auto-A`/`Auto-B`/`Auto-C`/`Auto-D` (ver "Automatizabilidad A/B/C/D"). Es lo que permite
+  `Auto-A`/`Auto-B`/`Auto-C`/`Auto-D` (ver "Automatizabilidad A/B/C/D") y la de riesgo
+  `Riesgo-Alto`/`Riesgo-Medio`/`Riesgo-Bajo` (ver §Riesgo). Es lo que permite
   filtrar el banco para cada entrega. Solo en la fila cabecera.
 - **Datos:** realistas (nada de `test`, `aaa`, `123`, `01/01/2026`).
 - **Autonomía:** cada caso crea su propio dato; **no** "continuar desde el caso 3".
@@ -500,24 +659,65 @@ robusto / alterno / integración).
 | **Integraciones / batch** con la **regla exacta** (qué se envía, a dónde, cuándo) | Integración |
 | **Auditoría / trazabilidad** — la acción deja su log/registro | Paso de cierre en feliz/alterno/integración |
 | **Errores técnicos** (servicio caído, timeout) cuando son observables en UI | Negativo / Alterno |
+| **Valores límite** de números y fechas (mín−1, mín, máx, máx+1) | Checkpoints del negativo robusto (− ) + Feliz/Alterno (+) |
+| **Acceso a datos ajenos** — otro usuario / otro negocio no ve ni edita mi registro, tampoco por la ruta directa | Alterno |
+| **Invariantes** — propiedades que se cumplen con cualquier dato (pulsar Crear dos veces no crea dos registros; lo bloqueado sigue bloqueado) | Alterno o checkpoint |
+| **No funcional** — rendimiento, carga, accesibilidad, compatibilidad (ISO 25010) | Caso solo si la HU declara el requisito; si no, se anota «no aplica» **con la razón** |
 
-### Medir la cobertura antes de entregar
+### Medir la cobertura antes de entregar — por capas, nunca «100 %» a secas
+**Cobertura = lo que probé ÷ lo que debía probar × 100** (ISTQB §4.2 y §1.4.4). El
+«lo que debía probar» cambia según la capa, así que se reporta **una fila por capa**:
 
-Al terminar de diseñar, **mapeá** cada categoría/criterio de la HU contra los casos que escribiste y
-reportá un cuadro de cobertura:
+| Capa | Qué se cuenta | De dónde sale |
+|---|---|---|
+| **Criterios** | criterios con al menos un caso ÷ criterios de la HU | La matriz **criterio → casos** (cada caso declara qué `CA` verifica) |
+| **Datos inválidos** | particiones inválidas con checkpoint ÷ identificadas | Catálogo del negativo robusto |
+| **Bordes** | valores límite probados ÷ declarados | Catálogo (longitud, números, fechas) |
+| **Seguridad** | permisos, acceso a datos ajenos, inputs maliciosos | Checklist de categorías |
+| **No funcional** | requisitos no funcionales con caso ÷ declarados | La HU; si no declara, «no aplica» con razón |
+Cobertura — Crear cuenta bancaria (HU 400100)
+  Criterios ............. 5 de 5   100 %
+  Datos inválidos ....... 3 de 4    75 %  falta: número con letras
+  Bordes ................ 1 de 2    50 %  falta: máx+1 dígitos
+  Seguridad ............. 0 de 2     0 %  falta: otro usuario ve / edita mi cuenta
+  No funcional .......... no aplica (la HU no declara tiempos ni volumen)
+Honesto: no se marca cubierto lo que no se diseñó, y «no aplica» siempre lleva su razón —
+descartar sin decir por qué y no haberlo mirado se ven igual. Lo parcial/sin cubrir → caso
+nuevo o pregunta con dueño. El informe de diseño (`§Informe de diseño`) arma esta tabla solo.
 
-```
-Cobertura — Crear <Funcionalidad> (HU 12345)
-  Permisos ................. ✅ cubierto
-  Validaciones de campo .... ✅ cubierto (checkpoints 1–6)
-  Reglas de negocio ........ ⚠️ parcial  (falta la regla "monto máximo")
-  Notificaciones ........... ❌ sin cubrir (falta el correo al aprobador)
-  Auditoría ................ ✅ cubierto
-  → Cobertura estimada: 80% · con 2 casos más llega a 100%
-```
+### Riesgo — qué se diseña a fondo y qué se automatiza primero
 
-Lo **parcial** y lo **sin cubrir** se convierten en casos nuevos o en **preguntas con dueño** (abajo).
-La cobertura es estimada y honesta: no se infla marcando como cubierto lo que no se diseñó.
+Probar todo es imposible (ISTQB §1.3), así que se prioriza por **riesgo = probabilidad ×
+impacto** (§5.2):
+
+- **Probabilidad** de que falle: la regla es nueva o cambió de versión, es compleja (cálculos,
+  cascadas, integraciones), o ya falló antes (bugs previos del módulo).
+- **Impacto** si falla: mueve dinero o saldos, expone datos personales/bancarios, tiene efecto
+  regulatorio o contable, o crea registros en otro módulo.
+
+| Probabilidad \ Impacto | Alto | Bajo |
+|---|---|---|
+| **Alta** | `Riesgo-Alto` | `Riesgo-Medio` |
+| **Baja** | `Riesgo-Medio` | `Riesgo-Bajo` |
+
+Cada caso lleva su etiqueta `Riesgo-Alto|Medio|Bajo` en **Propósito** (junto a `Auto-A..D`;
+las 7 columnas no cambian). El riesgo decide dos cosas:
+
+1. **Profundidad:** un caso `Riesgo-Alto` lleva sus bordes completos y, si toca datos, el
+   chequeo de acceso a datos ajenos; uno `Riesgo-Bajo` puede quedarse en la partición básica.
+2. **Orden:** el backlog de automatización arranca por `Riesgo-Alto` (después `Auto-A` antes
+   que `Auto-B..D`).
+
+Ninguna capa pesa más siempre: pesa más la que tiene más riesgo **en esa HU**. El orden lo
+acuerda el equipo con negocio; la etiqueta es la propuesta del diseñador.
+
+### Técnica de diseño (opcional, recomendado)
+
+En el JSON de cada caso se puede declarar la `tecnica` con la que salió: *partición de
+equivalencia*, *valores límite*, *tabla de decisión* (combinaciones de condiciones → un caso
+por regla), *transición de estados* (un caso por transición válida + una inválida),
+*invariante*. No va al `.xlsx`; aparece en el informe y ayuda a ver si una HU se miró con una
+sola técnica.
 
 ### Automatizabilidad A/B/C/D (etiqueta en Propósito)
 
@@ -552,7 +752,10 @@ El agente corre este self-check y no entrega hasta pasarlo:
 - [ ] Ningún caso quedó copiado de otra HU (los datos y rutas son de **esta** funcionalidad).
 - [ ] Nada que sea **solo backend** se espera como observable en pantalla.
 - [ ] Las categorías de cobertura que aplican están cubiertas o anotadas como pregunta/parcial.
-- [ ] Cada caso tiene su etiqueta `Auto-A..D`.
+- [ ] Cada caso tiene su etiqueta `Auto-A..D` y su `Riesgo-Alto|Medio|Bajo`.
+- [ ] Cada criterio revisado (comprobable / ambiguo); los ambiguos quedaron como pregunta y hallazgo.
+- [ ] La cobertura se reportó **por capas**; ninguna capa dice «no aplica» sin razón.
+- [ ] Se generó el **informe de diseño** `.md` junto al `.xlsx`.
 
 ### Modo auditar — revisar casos que YA existen
 
@@ -593,6 +796,10 @@ Un caso se acepta para automatizar solo si cumple **todo**:
 - [ ] Se revisaron las **categorías de cobertura** que aplican y se reportó el **cuadro de cobertura** (cubierto / parcial / sin cubrir); lo parcial/sin cubrir quedó como caso nuevo o pregunta con dueño.
 - [ ] Cada caso tiene su etiqueta de **automatizabilidad** `Auto-A..D` en Propósito.
 - [ ] Las dudas se registraron como **preguntas con dueño** (Analista/Dev) e impacto, no como "duda" suelta.
+- [ ] Los criterios se **revisaron antes de diseñar** (comprobable / ambiguo) y cada caso declara qué criterio(s) verifica.
+- [ ] Los **valores límite** declarados de números y fechas (mín−1, mín, máx, máx+1) están en checkpoints; el **acceso a datos ajenos** y las **invariantes** (doble envío) se revisaron si aplican.
+- [ ] Cada caso lleva su **riesgo** (`Riesgo-Alto|Medio|Bajo`) en Propósito; los de riesgo alto tienen sus bordes completos.
+- [ ] La cobertura se reportó **por capas** y se entregaron **las tres piezas**: `.xlsx`, informe padre (`README.md`) y un `.md` por escenario enlazado con sus dependencias.
 - [ ] Se corrió la **autoverificación final** (reglas +/−, mensajes literales, nada copiado de otra HU, nada solo-backend esperado en pantalla).
 
 ---

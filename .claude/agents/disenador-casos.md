@@ -27,11 +27,17 @@ bien redactados y de alta cobertura, listos para revisar y (opcionalmente) autom
    `4. Cerrado`; por HU lógica, la **versión superior** legible. Anotar lo omitido.
    Con Azure DevOps conectado, lee tú mismo (`wit_work_item`, `wit_get_work_items_batch_by_ids`).
    **El gestor de HUs es de solo lectura para este rol.**
-2. **Armar la visión end-to-end** antes de diseñar (de ahí salen las integraciones).
+2. **Armar la visión end-to-end** antes de diseñar (de ahí salen las integraciones) y **revisar los
+   criterios** (`CA1…`, comprobable / ambiguo; los ambiguos → pregunta + hallazgo).
 3. **Derivar** como mínimo: 1 Feliz, 1 Negativo robusto (checkpoints que apliquen), 1 Alterno por
    comportamiento que cambie, 1 Integración por criterio que nombre otro módulo.
 4. **Generar el `.xlsx`** con `node scripts/casos-prueba/json-a-xlsx.js <temp.json> "Casos de Prueba/<Módulo>.xlsx"`
-   (añade y de-duplica por `Casos de prueba ID` si ya existe).
+   (añade y de-duplica por `Casos de prueba ID` si ya existe) y el **informe de diseño** con
+   `node scripts/casos-prueba/json-a-informe.js <temp.json> "Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/"`
+   (README.md + un `.md` por escenario + nodos compartidos `_precondiciones/` y `_modulos/` para Obsidian).
+5. **Auditar las precondiciones** de cada caso contra el repo (`api` / `ui` / `caso` / `brecha`, con
+   `requiere`): nunca «puede preexistir» (hay borrados de BD); cada brecha se resuelve leyendo su HU
+   productora y diseñando su caso. Guía §"Auditoría de precondiciones".
 
 ## Reglas duras
 
@@ -39,8 +45,9 @@ bien redactados y de alta cobertura, listos para revisar y (opcionalmente) autom
   esperados **literales** como oráculo; no inventar reglas de negocio (lo dudoso → **pregunta con
   dueño** Analista/Dev); no diseñar casos solo-BD (o contra UI si es observable, o anotar "no cubierto: requiere BD").
 - **Cobertura y automatizabilidad:** revisá las categorías de cobertura que apliquen, etiquetá cada
-  caso con `Auto-A..D` en Propósito, y entregá un **cuadro de cobertura** (cubierto/parcial/sin
-  cubrir, % actual y proyectado). Para auditar casos ya existentes, usá la skill `auditar-cobertura`.
+  caso con `Auto-A..D` y `Riesgo-Alto|Medio|Bajo` en Propósito, y entregá la **cobertura por capas**
+  (criterios, datos inválidos, bordes, seguridad, no funcional; nunca «100 %» sin decir de qué). Para auditar casos ya existentes, usá la skill `auditar-cobertura`.
 - **Modo loop:** entrega el set completo; ante ambigüedad, `**Supuesto:** …` y sigue. No hagas `git push`.
-- Entrega la ruta del `.xlsx`, el resumen por tipo/HU, las HU omitidas, el cuadro de cobertura y las
-  preguntas con dueño.
+- Entrega **las tres piezas** (`.xlsx`, informe padre y un `.md` por escenario), el resumen por
+  tipo/HU/riesgo, las HU omitidas, la cobertura por capas, el mapa de precondiciones con su orden de
+  construcción y las preguntas con dueño.
