@@ -86,121 +86,20 @@ function frontmatter(props) {
 const enlaceCaso = (id) => `[${id}](${archivoCaso(id)})`;
 
 /**
- * Precondiciones como nodos compartidos entre módulos. Cada caso declara en `precondiciones` qué
- * necesita que exista antes y cómo se genera; el nodo vive en `Casos de Prueba/_precondiciones/`
- * (fuera del informe del módulo) para que Obsidian conecte los grafos de TODOS los módulos: el
- * mismo nodo «LDC · Comisión liquidada» lo enlazan los casos de LDC y los de FyC.
- *
- * estado: 'api' (siembra por API lista) · 'ui' (solo hay un spec/POM por UI: migrar a API) ·
- *         'caso' (hay caso diseñado, sin automatizar) · 'brecha' (no hay nada: se genera el caso
- *         desde la HU productora y se automatiza).
- * No existe un estado «puede preexistir»: los borrados de base de datos dejan sin piso a quien da por
- * hecho un registro. Lo que se elige de un combo se marca con `seleccion: true` y su estado sigue
- * diciendo cómo se genera (si no hay siembra por API, es brecha). El legado `insumo` se lee como brecha.
+ * Precondiciones = casos de otro (o del mismo) módulo, vistos desde quien los consume.
+ * El caso PRODUCTOR es la única fuente: declara `produce: { estado, siembra:[fn] }` (qué deja y con
+ * qué siembra por API se reproduce). El caso CONSUMIDOR declara
+ * `precondiciones:[{ caso, estado, seleccion, como }]`: `caso` es el ID del productor, y sin `caso`
+ * la precondición es una BRECHA (`{ estado, modulo, hu, accion }`) que se resuelve diseñando el feliz
+ * productor. El estado (✅ api · 🟡 ui · 🟡 caso · ❌ brecha) NO se escribe aquí: lo mide
+ * grafo-casos.js contra el repo (tags @CASO en specs, siembras en src/).
+ * No existe «puede preexistir» (hay borrados de BD): lo que se elige en un combo se marca
+ * `seleccion: true` y igual necesita su productor y su siembra.
  */
-const ESTADO_PRE = {
-  api: '✅ automatizada por API',
-  ui: '🟡 automatizada solo por UI — migrar a API',
-  caso: '🟡 caso diseñado, sin automatizar',
-  brecha: '❌ brecha — generar el caso y automatizarlo',
-};
-const normalizarPre = (p) => (p.estado === 'insumo' ? { ...p, estado: 'brecha', seleccion: true } : p);
-const etiquetaPre = (p) => `${ESTADO_PRE[p.estado] || p.estado}${p.seleccion ? ' · se elige en un combo' : ''}`;
-const archivoPre = (p) => `${p.id}.md`;
-const RUTA_PRE = '../../_precondiciones';
-const enlacePre = (p) => `[${p.nombre || p.id}](${RUTA_PRE}/${archivoPre(p)})`;
+const wiki = (id) => `[[${id}]]`;
+const textoPre = (p) => `${p.estado || '—'}${p.seleccion ? ' · se elige en un combo' : ''}`;
+const brechaTexto = (p) => `${p.modulo ? `${p.modulo} · ` : ''}${p.estado || '—'}${p.hu ? ` (HU ${p.hu})` : ''}${p.siembra ? ` · siembra: ${p.siembra}` : ''}`;
 
-const RUTA_MOD = '../../_modulos';
-const archivoModulo = (m) => `${slug(m)}.md`;
-
-/**
- * Orden de construcción: topológico por `requiere` (raíces primero). En un repo sin nada, todo es
- * brecha y este orden dice por dónde empezar (p. ej. terceros → negocios → cálculos → facturación).
- * Un ciclo no rompe: lo que quede se agrega al final marcado.
- */
-function ordenConstruccion(pres) {
-  const porId = new Map(pres.map((p) => [p.id, p]));
-  const hecho = new Set();
-  const orden = [];
-  let avanzo = true;
-  while (orden.length < pres.length && avanzo) {
-    avanzo = false;
-    for (const p of pres) {
-      if (hecho.has(p.id)) continue;
-      const req = (p.requiere || []).filter((r) => porId.has(r));
-      if (req.every((r) => hecho.has(r))) {
-        const nivel = req.length ? Math.max(...req.map((r) => orden.find((o) => o.p.id === r).nivel)) + 1 : 1;
-        orden.push({ p, nivel });
-        hecho.add(p.id);
-        avanzo = true;
-      }
-    }
-  }
-  for (const p of pres) if (!hecho.has(p.id)) orden.push({ p, nivel: '⚠️ ciclo' });
-  return orden;
-}
-
-/** Junta las precondiciones del lote por id (una misma precondición la piden varios casos). */
-function precondicionesDelLote(d) {
-  const mapa = new Map();
-  for (const c of d.casos) {
-    for (const p of (c.precondiciones || []).map(normalizarPre)) {
-      const prev = mapa.get(p.id) || { ...p, casos: [] };
-      prev.casos.push(c.id);
-      mapa.set(p.id, { ...prev, ...p, casos: prev.casos });
-    }
-  }
-  return [...mapa.values()];
-}
-
-/** .md del nodo de precondición; `previos` = casos de otros módulos que ya lo usaban. */
-function armarPrecondicion(p, modulo, previos = []) {
-  const usan = [...new Set([...previos, ...p.casos.map((id) => `${modulo}/${id}`)])].sort();
-  const fm = frontmatter({
-    precondicion: p.id, estado: p.estado, modulo_productor: p.modulo, hu_productora: p.hu, requiere: p.requiere || [],
-    necesitada_por: usan,
-    tags: ['precondicion', `estado/${p.estado}`, ...(p.modulo ? [`modulo/${slug(p.modulo)}`] : [])],
-  });
-  const out = [];
-  out.push(`# ${p.nombre || p.id}`);
-  out.push(`**${etiquetaPre(p)}** · Módulo que la produce: ${p.modulo ? `[${p.modulo}](../_modulos/${archivoModulo(p.modulo)})` : '—'} · HU productora: ${p.hu || '—'}`);
-  if ((p.requiere || []).length) out.push(`**Requiere antes:** ${p.requiere.map((r) => `[${r}](${r}.md)`).join(', ')}`);
-  out.push('## Cómo se genera');
-  out.push(p.como || '—');
-  if (p.caso) out.push(`Caso que la produce: \`${p.caso}\``);
-  if (p.accion) { out.push('## Qué hacer con el vacío'); out.push(p.accion); }
-  out.push('## La necesitan');
-  out.push(usan.map((u) => {
-    const i = u.lastIndexOf('/');
-    const carpeta = u.slice(0, i);
-    const id = u.slice(i + 1);
-    return `- [${id}](../${carpeta}/${archivoCaso(id)}) · ${carpeta.split('/')[0]}`;
-  }).join('\n'));
-  out.push('---\n_Nodo compartido entre módulos; lo actualiza json-a-informe.js. No se edita a mano._');
-  return fm + out.join('\n\n') + '\n';
-}
-
-/**
- * Nodo de módulo (Casos de Prueba/_modulos/<modulo>.md): qué precondiciones produce y de qué módulos
- * depende. Se fusiona entre corridas (cada lote aporta lo suyo) leyendo sus propiedades YAML.
- */
-function armarModulo(nombre, { produce = [], dependeDe = [] }) {
-  const fm = frontmatter({ modulo: nombre, produce, depende_de_modulos: dependeDe, tags: ['modulo'] });
-  const out = [`# Módulo · ${nombre}`];
-  out.push('## Depende de');
-  out.push(dependeDe.map((m) => `- [${m}](${archivoModulo(m)})`).join('\n') || '_Ninguno registrado aún._');
-  out.push('## Precondiciones que produce');
-  out.push(produce.map((id) => `- [${id}](../_precondiciones/${id}.md)`).join('\n') || '_Ninguna registrada aún._');
-  out.push('---\n_Nodo compartido; lo actualiza json-a-informe.js en cada lote. No se edita a mano._');
-  return fm + out.join('\n\n') + '\n';
-}
-
-const leerLista = (txt, clave) => {
-  const m = txt.match(new RegExp(`^${clave}:\\s*(\\[.*\\])\\s*$`, 'm'));
-  return m ? JSON.parse(m[1]) : [];
-};
-
-/** Un .md por escenario: lo que verifica, sus dependencias en ambos sentidos y sus pasos. */
 function armarCaso(c, d) {
   const hus = d.hus.filter((h) => (c.hus || []).some((x) => String(x).startsWith(String(h.id))));
   const criterios = hus.flatMap((h) => (h.criterios || []).filter((ca) => (c.criterios || []).includes(ca.id)));
@@ -213,8 +112,10 @@ function armarCaso(c, d) {
   const huIds = (c.hus || []).map((h) => String(h).split(/\s*·\s*/)[0].trim());
   const fm = frontmatter({
     caso: c.id, tipo: tipoDe(c), riesgo: riesgoDe(c), automatizabilidad: autoDe(c), tecnica: c.tecnica,
-    hu: huIds, criterios: c.criterios || [], depende_de: depende,
-    precondiciones: (c.precondiciones || []).map((p) => p.id),
+    hu: huIds, hu_nombre: c.hus || [], criterios: c.criterios || [], depende_de: depende,
+    produce: c.produce?.estado, siembra: c.produce?.siembra || [],
+    necesita: (c.precondiciones || []).filter((p) => p.caso).map((p) => p.caso),
+    sin_productor: (c.precondiciones || []).filter((p) => !p.caso).map(brechaTexto),
     tags: ['caso', `tipo/${slug(tipoDe(c))}`, `riesgo/${slug(riesgoDe(c))}`, ...huIds.map((h) => `hu/${h}`)],
   });
   out.push(`# ${c.id} · ${String(c.nombre || '').replace(/^\[[^\]]+\]\s*/, '')}`);
@@ -224,8 +125,13 @@ function armarCaso(c, d) {
   out.push(tabla(['Criterio', 'Enunciado'], criterios.map((ca) => [ca.id + (ca.estado === 'ambiguo' ? ' ⚠️ ambiguo' : ''), ca.texto])));
   if (capas.length) { out.push(''); out.push(tabla(['Capa', 'Qué cubre'], capas)); }
   out.push('## Dependencias');
+  if (c.produce?.estado) {
+    out.push(`**Produce:** ${c.produce.estado} · se reproduce por API con ${(c.produce.siembra || []).map((f) => `\`${f}\``).join(', ') || '— (sin siembra aún)'}`);
+  }
   if ((c.precondiciones || []).length) {
-    out.push(tabla(['Precondición', 'Estado', 'Cómo se genera'], c.precondiciones.map(normalizarPre).map((p) => [enlacePre(p), etiquetaPre(p), p.como || '—'])));
+    out.push(tabla(['Precondición', 'Caso que la produce', 'Cómo se genera'], c.precondiciones.map((p) =>
+      [textoPre(p), p.caso ? wiki(p.caso) : `❌ sin caso productor${p.hu ? ` — diseñar el feliz de la HU ${p.hu}` : ''}`, p.como || p.accion || '—'])));
+    out.push('_Estado de cada una (API / UI / sin automatizar / brecha): `npm run casos:grafo`._');
   }
   out.push(`- **Depende de:** ${depende.map(enlaceCaso).join(', ') || 'ninguno (siembra su propia data)'}`);
   out.push(`- **Lo usan:** ${loUsan.map(enlaceCaso).join(', ') || 'ninguno'}`);
@@ -343,21 +249,12 @@ function armarInforme(data, { carpeta = false } = {}) {
   }
   if (carpeta && d.casos.length) out.push(`> Cada escenario tiene su propio documento con sus dependencias: ${d.casos.map((c) => enlaceCaso(c.id)).join(' · ')}`);
   for (const hu of d.hus) out.push(seccionHu(hu, d.casos, ln));
-  const pres = precondicionesDelLote(d);
+  const pres = d.casos.flatMap((c) => (c.precondiciones || []).map((p) => ({ ...p, de: c.id })));
   if (pres.length) {
-    out.push('## Mapa de precondiciones');
-    out.push('_Lo que tiene que existir antes y cómo se genera. Cada vacío (🟡/❌) es trabajo, no una nota: se genera el caso desde la HU productora y se automatiza su siembra por API._');
-    const orden = ['brecha', 'caso', 'ui', 'api'];
-    pres.sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado));
-    out.push(tabla(['Precondición', 'Estado', 'Produce', 'Cómo se genera', 'La necesitan'],
-      pres.map((p) => [carpeta ? enlacePre(p) : (p.nombre || p.id), etiquetaPre(p),
-        `${p.modulo || '—'}${p.hu ? ` · ${p.hu}` : ''}`, p.como || '—', p.casos.map(ln).join(', ')])));
-    out.push('### Orden de construcción (raíces primero)');
-    out.push('_Lo que no existe se construye en este orden: cada nivel solo necesita lo de los niveles anteriores. En un repo vacío, este es el plan de arranque._');
-    out.push(tabla(['Nivel', 'Precondición', 'Estado', 'Requiere', 'Qué hacer'],
-      ordenConstruccion(pres).map(({ p, nivel }) => [nivel, carpeta ? enlacePre(p) : (p.nombre || p.id),
-        etiquetaPre(p), (p.requiere || []).join(', ') || '—',
-        p.estado === 'api' ? 'Reusar la siembra' : (p.accion || 'Generar el caso desde la HU productora y su siembra por API')])));
+    out.push('## Precondiciones del lote');
+    out.push('_Cada precondición es un caso productor. El estado medido contra el repo y el orden de construcción entre módulos los da `npm run casos:grafo`._');
+    out.push(tabla(['Caso', 'Necesita', 'Caso que la produce', 'Cómo se genera'], pres.map((p) =>
+      [ln(p.de), textoPre(p), p.caso ? (carpeta ? wiki(p.caso) : p.caso) : `❌ brecha${p.hu ? ` · HU ${p.hu}` : ''}`, p.como || p.accion || '—'])));
   }
   return out.join('\n\n') + '\n';
 }
@@ -392,46 +289,8 @@ function main() {
   const fmIndice = frontmatter({ tipo: 'indice', modulo: d.modulo, hu: d.hus.map((h) => String(h.id)), tags: ['indice', ...d.hus.map((h) => `hu/${h.id}`)] });
   fs.writeFileSync(path.join(outPath, 'README.md'), fmIndice + armarInforme(data, { carpeta: true }), 'utf8');
   for (const c of d.casos) fs.writeFileSync(path.join(outPath, archivoCaso(c.id)), armarCaso(c, d), 'utf8');
-  // Nodos de precondición compartidos: <Casos de Prueba>/_precondiciones/, junto a las carpetas de módulo.
-  const pres = precondicionesDelLote(d);
-  if (pres.length) {
-    // Clave del informe relativa a «Casos de Prueba/»: <Módulo>/<Módulo>-Informe-Diseno.
-    const carpetaModulo = path.relative(path.resolve(outPath, '../..'), path.resolve(outPath)).split(path.sep).join('/');
-    const dirPre = path.resolve(outPath, RUTA_PRE);
-    fs.mkdirSync(dirPre, { recursive: true });
-    for (const p of pres) {
-      const f = path.join(dirPre, archivoPre(p));
-      const viejo = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-      const m = viejo.match(/^necesitada_por:\s*(\[.*\])\s*$/m);
-      // Se conservan los casos de OTROS módulos; los de este módulo se recalculan.
-      const previos = (m ? JSON.parse(m[1]) : []).filter((u) => !u.startsWith(`${carpetaModulo}/`));
-      fs.writeFileSync(f, armarPrecondicion(p, carpetaModulo, previos), 'utf8');
-    }
-    console.log(`Precondiciones: ${pres.length} nodos en ${dirPre}`);
-
-    // Nodos de módulo: el del lote depende de los módulos que producen sus precondiciones.
-    const dirMod = path.resolve(outPath, RUTA_MOD);
-    fs.mkdirSync(dirMod, { recursive: true });
-    const escribirModulo = (nombre, aporte) => {
-      const f = path.join(dirMod, archivoModulo(nombre));
-      const viejo = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-      const union = (clave, nuevos) => [...new Set([...leerLista(viejo, clave), ...nuevos])].sort();
-      fs.writeFileSync(f, armarModulo(nombre, {
-        produce: union('produce', aporte.produce || []),
-        dependeDe: union('depende_de_modulos', aporte.dependeDe || []),
-      }), 'utf8');
-    };
-    const productores = [...new Set(pres.map((p) => p.modulo).filter(Boolean))];
-    if (d.modulo) escribirModulo(d.modulo, { dependeDe: productores.filter((m) => m !== d.modulo) });
-    for (const m of productores) {
-      const suyas = pres.filter((p) => p.modulo === m);
-      const otros = [...new Set(suyas.flatMap((p) => (p.requiere || []).map((r) => pres.find((x) => x.id === r)?.modulo)).filter((x) => x && x !== m))];
-      escribirModulo(m, { produce: suyas.map((p) => p.id), dependeDe: otros });
-    }
-    console.log(`Módulos: ${productores.length + (d.modulo ? 1 : 0)} nodos en ${dirMod}`);
-  }
   console.log(`Informe: ${outPath}/README.md + ${d.casos.length} escenarios`);
 }
 
 if (require.main === module) main();
-module.exports = { ordenConstruccion, armarInforme, armarCaso, dependenciasDe, tipoDe, riesgoDe, coberturaCriterios };
+module.exports = { armarInforme, armarCaso, dependenciasDe, tipoDe, riesgoDe, coberturaCriterios };

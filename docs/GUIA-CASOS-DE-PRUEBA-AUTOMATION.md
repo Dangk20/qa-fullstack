@@ -287,45 +287,46 @@ redactado, **aumenta la cobertura de tres módulos a la vez**.
 
 ---
 
-### Auditoría de precondiciones — lo existente contra lo necesario
+### Auditoría de precondiciones — una precondición ES un caso de otro módulo
 
-Cada precondición de un caso es un nodo que alguien tiene que poder construir. Antes de entregar,
-se audita **qué existe** contra **qué hace falta**. Sirve igual en un repo maduro que en uno vacío:
-en uno vacío todo sale como brecha, y el orden de construcción dice por dónde empezar
-(p. ej. terceros → negocios → cálculos → facturación).
+Una precondición no es una cosa aparte: es **el caso de otro módulo (o del mismo) que deja ese
+estado**, visto desde quien lo consume. «Comisión liquidada» para Generación de facturas es el caso
+«Liquidar comisiones» de LDC. Lo que cambia es el papel, no el contenido:
 
-1. **Listar lo necesario.** Por caso, cada registro que debe existir antes de la acción que valida,
-   con el módulo que lo produce y su HU productora. El módulo se saca del flujo intermodular de arriba;
-   la HU, de los criterios («se alimenta desde LDC_HU0004»), y si no está nombrada se busca en Azure por
-   el nombre de la funcionalidad.
-2. **Inventariar lo existente** en el repo, sin suponer rutas: buscar el concepto y sus sinónimos
-   (`rg -i --hidden -g '!node_modules' <concepto>`) en siembras por API, specs, POMs y casos ya diseñados
-   (`Casos de Prueba/**`, `_precondiciones/`).
-3. **Clasificar** cada precondición con un estado:
+| | Como **caso** (en su módulo) | Como **precondición** (en quien la consume) |
+|---|---|---|
+| Corre | Por **UI**: es lo que valida | Por **API**: siembra, sin pantalla |
+| Asegura | Oráculos (mensaje literal, estado, auditoría) | Solo que la siembra respondió con éxito; si falla es `[DATA]`, no rojo del consumidor |
+| Fuente de verdad | **Sí** | Derivada: la siembra replica lo que hace el caso |
 
-   | Estado | Significa | Qué se hace |
-   |---|---|---|
-   | `api` ✅ | Hay siembra por API | Se reusa; se cita la función y su archivo |
-   | `ui` 🟡 | Solo hay un spec o POM por UI | Migrar a API: capturar el contrato desde la UI (trace de red) y replicarlo en una siembra por API con su unitaria |
-   | `caso` 🟡 | Hay caso diseñado, sin automatizar | Entra al backlog de automatización |
-   | `brecha` ❌ | No hay nada | Leer la HU productora, **generar su caso** en el lote de ese módulo y automatizar su siembra |
+Por eso **el caso productor es la única fuente**: no hay nodos de precondición aparte.
 
-4. **Declarar `requiere`**: qué otras precondiciones necesita cada una (comisión liquidada requiere
-   comisión calculada). Con eso el generador calcula el **orden de construcción** por niveles: nivel 1 =
-   raíces, cada nivel solo necesita lo anterior.
-   **No existe «puede preexistir».** Aunque el registro solo se elija de un combo (un tercero, un negocio,
-   un emisor), en QA hay **borrados de base de datos**: el registro que hoy está mañana no. Se puede
-   mencionar que se elige (`seleccion: true`), pero el estado dice cómo **lo genera nuestra suite**: si
-   hay siembra por API (un helper que lo busca y, si falta, lo crea por API) es `api`; si no, es vacío y se recomienda
-   **crear nuestra propia data por API**.
-5. **Ningún vacío se queda como nota.** Cada 🟡/❌ lleva su `accion` concreta, y la brecha hereda el
-   riesgo del caso que la necesita. Si la HU productora no deja crear el registro, la salida es pedir a
-   QA un registro fijo **declarado** (y aun así se vigila: un borrado lo tumba), nunca operar sobre data ajena en silencio.
+1. **El productor declara lo que deja** — en el JSON del caso: `produce: { estado, siembra: [fn] }`
+   (`siembra` = la función que lo reproduce por API, si existe).
+2. **El consumidor enlaza al productor** — `precondiciones: [{ caso: "<ID productor>", estado, seleccion, como }]`.
+   Buscar el productor antes de escribir: `npm run casos:grafo` y los `.xlsx`/`.md` de `Casos de Prueba/**`.
+3. **Si no existe el productor, es BRECHA y no se deja como nota**: se lee la HU productora en Azure
+   (vigente) y se diseña **solo su caso feliz** (con `produce`) en la carpeta de su módulo, marcando en
+   `no_cubierto` que el diseño completo de esa HU queda pendiente. Si aún no se puede (HU no
+   identificada), se declara `{ estado, modulo, hu, siembra?, accion }` sin `caso`.
+4. **No existe «puede preexistir».** Aunque se elija de un combo (`seleccion: true`), hay borrados de
+   base de datos: necesita su productor y, para usarse como precondición, su siembra por API.
+5. **El estado NO se escribe: lo mide `npm run casos:grafo`** (`scripts/casos-prueba/grafo-casos.js`):
 
-El generador escribe los nodos compartidos en `Casos de Prueba/_precondiciones/` y `Casos de Prueba/_modulos/`.
-Cada lote de cualquier módulo **suma** sus enlaces sin borrar los de otros, así que el grafo de
-Obsidian (módulo → precondición → escenario) crece con cada HU diseñada.
+   | Estado | Cómo se mide |
+   |---|---|
+   | ✅ `api` | La `siembra` declarada por el productor existe en el código |
+   | 🟡 `ui` | Hay spec con el tag `@<ID>` del productor, sin siembra por API |
+   | 🟡 `sin-tag` | Hay spec de su HU (o de otra versión de la misma HU) sin el tag `@CASO` |
+   | 🟡 `caso` | Está diseñado, sin automatizar |
+   | ❌ `brecha` | Nadie diseñó el productor |
 
+   El script lee los `.md` de escenario **y los `.xlsx` existentes** (los casos viejos cuentan como
+   productores sin regenerarlos), cruza con los tags de los specs y con las funciones del código (`--codigo`, por defecto `tests,src`), y
+   escribe `Casos de Prueba/_grafo/` (**generado, en `.gitignore`**): el mapa, el **orden de
+   construcción** (raíces primero; en un repo vacío todo sale ❌ y ese orden es el plan de arranque:
+   terceros → negocios → cálculos → facturación), las dependencias entre módulos, la deuda de tags y
+   un nodo por módulo y por brecha. En Obsidian queda el grafo **módulo → caso productor → caso**.
 
 ---
 
@@ -562,11 +563,10 @@ riesgo** con tipo, técnica, automatizabilidad y dependencias, las **preguntas c
 **lo que no se cubre** con su razón. Con el informe, el QA retroalimenta el diseño sin abrir
 el `.xlsx` caso por caso.
 
-**Precondiciones en el JSON.** Cada caso puede llevar
-`precondiciones: [{ id, nombre, estado, seleccion, modulo, hu, como, accion, requiere, caso }]` (ver
-§"Auditoría de precondiciones"). El `id` es estable entre módulos (`PRE-<SIGLA>-<entidad>`), así un mismo
-nodo lo comparten todos los casos que lo piden. El informe suma un **Mapa de precondiciones** y un
-**Orden de construcción**.
+**Precondiciones en el JSON.** El productor lleva `produce: { estado, siembra: [fn] }` y el
+consumidor `precondiciones: [{ caso, estado, seleccion, como }]` (sin `caso` = brecha:
+`{ estado, modulo, hu, siembra, accion }`). Ver §"Auditoría de precondiciones". El estado lo mide
+`npm run casos:grafo`, no el JSON.
 
 ### Las 7 columnas (una hoja, encabezados en mayúscula tipo oración)
 

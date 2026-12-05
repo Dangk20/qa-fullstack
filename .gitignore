@@ -29,3 +29,6 @@ tmp/
 # sistema
 .DS_Store
 Thumbs.db
+
+# Grafo de casos: lo genera npm run casos:grafo
+Casos de Prueba/_grafo/

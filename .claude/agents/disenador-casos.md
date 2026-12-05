@@ -34,10 +34,11 @@ bien redactados y de alta cobertura, listos para revisar y (opcionalmente) autom
 4. **Generar el `.xlsx`** con `node scripts/casos-prueba/json-a-xlsx.js <temp.json> "Casos de Prueba/<Módulo>.xlsx"`
    (añade y de-duplica por `Casos de prueba ID` si ya existe) y el **informe de diseño** con
    `node scripts/casos-prueba/json-a-informe.js <temp.json> "Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/"`
-   (README.md + un `.md` por escenario + nodos compartidos `_precondiciones/` y `_modulos/` para Obsidian).
-5. **Auditar las precondiciones** de cada caso contra el repo (`api` / `ui` / `caso` / `brecha`, con
-   `requiere`): nunca «puede preexistir» (hay borrados de BD); cada brecha se resuelve leyendo su HU
-   productora y diseñando su caso. Guía §"Auditoría de precondiciones".
+   (README.md + un `.md` por escenario).
+5. **Resolver las precondiciones contra sus casos productores**: una precondición ES el caso de otro
+   módulo que deja ese estado; se enlaza por ID (`precondiciones:[{caso,…}]`). Sin productor = brecha →
+   diseñar solo el feliz productor de su HU vigente. Nunca «puede preexistir». Luego `npm run casos:grafo`
+   mide el estado contra el repo y arma el orden de construcción. Guía §"Auditoría de precondiciones".
 
 ## Reglas duras
 
@@ -49,5 +50,5 @@ bien redactados y de alta cobertura, listos para revisar y (opcionalmente) autom
   (criterios, datos inválidos, bordes, seguridad, no funcional; nunca «100 %» sin decir de qué). Para auditar casos ya existentes, usá la skill `auditar-cobertura`.
 - **Modo loop:** entrega el set completo; ante ambigüedad, `**Supuesto:** …` y sigue. No hagas `git push`.
 - Entrega **las tres piezas** (`.xlsx`, informe padre y un `.md` por escenario), el resumen por
-  tipo/HU/riesgo, las HU omitidas, la cobertura por capas, el mapa de precondiciones con su orden de
+  tipo/HU/riesgo, las HU omitidas, la cobertura por capas, el grafo (`npm run casos:grafo`) con su orden de
   construcción y las preguntas con dueño.

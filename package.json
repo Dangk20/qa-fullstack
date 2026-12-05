@@ -9,7 +9,8 @@
   },
   "scripts": {
     "casos:xlsx": "node scripts/casos-prueba/json-a-xlsx.js",
-    "casos:informe": "node scripts/casos-prueba/json-a-informe.js"
+    "casos:informe": "node scripts/casos-prueba/json-a-informe.js",
+    "casos:grafo": "node scripts/casos-prueba/grafo-casos.js"
   },
   "dependencies": {
     "exceljs": "^4.4.0"

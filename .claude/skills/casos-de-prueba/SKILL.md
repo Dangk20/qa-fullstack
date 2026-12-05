@@ -83,16 +83,15 @@ casos: validaciones que comparten flujo y oráculo se unifican en uno.
 
 ## Auditoría de precondiciones y grafo de módulos
 
-Por cada caso, listar sus precondiciones (registro, módulo productor, HU productora), **inventariar el
-repo** (`rg -i --hidden` en siembras, specs, POMs y `Casos de Prueba/**`) y clasificarlas
-`api` / `ui` / `caso` / `brecha`, con `requiere` entre ellas. No hay «puede preexistir» (hay borrados
-de BD): lo que se elige de un combo se marca `seleccion: true`, y si no tiene siembra por API es vacío y se
-recomienda crear la data propia por API. Una brecha no se deja anotada:
-se lee su HU productora en Azure, se genera su caso en el lote de ese módulo y se pone su `accion`.
-En un repo sin nada, todo es brecha y el **orden de construcción** del informe es el plan de arranque.
-Detalle: guía §"Auditoría de precondiciones". El generador escribe los nodos compartidos en
-`Casos de Prueba/_precondiciones/` y `Casos de Prueba/_modulos/`. Ese es el grafo de Obsidian
-módulo → precondición → escenario.
+Una precondición **es el caso de otro módulo que deja ese estado** (por UI cuando es lo que se valida,
+por API cuando es precondición). El productor declara `produce: { estado, siembra }`; el consumidor
+enlaza `precondiciones: [{ caso: "<ID productor>", … }]`. Antes de diseñar, correr `npm run casos:grafo`
+y buscar productores existentes (`.md` y `.xlsx`). Sin productor = **brecha**: leer su HU vigente en
+Azure y diseñar **solo el feliz** productor en su módulo (diseño completo pendiente). Nunca «puede
+preexistir» (hay borrados de BD). El estado (✅ api / 🟡 ui / 🟡 sin-tag / 🟡 caso / ❌ brecha) lo
+**mide** el script contra los tags `@CASO` y las siembras de `src/`, y genera `Casos de Prueba/_grafo/`
+(no se versiona): orden de construcción, dependencias entre módulos y el grafo de Obsidian.
+Detalle: guía §"Auditoría de precondiciones".
 
 ## Entregable — siempre tres piezas
 
@@ -189,11 +188,11 @@ Reglas de las columnas (detalle completo en la guía, sección "Cómo se escribe
 5. Numerar IDs por funcionalidad y generar/añadir al `.xlsx` **consolidado del módulo**
    (vía `json-a-xlsx.js`) en `Casos de Prueba/<Módulo>/<Módulo>-Casos-Consolidado.xlsx` **y el
    informe de diseño** (vía `json-a-informe.js`) en `Casos de Prueba/<Módulo>/<Módulo>-Informe-Diseno/`
-   (README.md índice + un .md por escenario + nodos compartidos en `_precondiciones/` y `_modulos/`).
+   (README.md índice + un .md por escenario) y correr `npm run casos:grafo`.
 6. **Autoverificar** (reglas +/−, mensajes literales, nada copiado de otra HU, cada caso con
    `Auto-A..D` y `Riesgo-*`, criterios revisados) y entregar: **las tres piezas** + resumen por
    tipo/funcionalidad/riesgo + **cobertura por capas** (criterios, datos inválidos, bordes,
-   seguridad, no funcional; nunca «100 %» sin decir de qué) + **mapa de precondiciones** con su
+   seguridad, no funcional; nunca «100 %» sin decir de qué) + **grafo** (`npm run casos:grafo`) con su
    orden de construcción + **preguntas con dueño** (Analista/Dev) + HU omitidas. **No se hace push** (solo el usuario).
 
 > El comando `/generar-casos <IDs>` ejecuta este procedimiento paso a paso.

@@ -75,13 +75,11 @@ Luego, sobre el conjunto reunido, aplicar **dos filtros** (reglas de la guía):
 5. **Traducir nombres internos a UI real** (siglas/códigos internos → labels
    visibles); alimenta la línea `(Ruta) … >> Inicio / <Módulo> / <Submódulo> / <Opción>`.
    Si el mapeo no es evidente, marcarlo como duda para QA en vez de inventarlo.
-6. **Auditar las precondiciones (lo existente contra lo necesario)** (guía §"Auditoría de precondiciones"):
-   por caso, qué registros deben existir antes, qué módulo y qué HU los producen; inventariar el repo del
-   proyecto con `rg -i --hidden` (siembras por API, specs, page objects, `Casos de Prueba/**`); clasificar
-   `api`/`ui`/`caso`/`brecha` con `requiere` (nunca «puede preexistir»: hay borrados de BD; lo que se elige
-   en un combo y no tiene siembra por API es vacío → crear la data propia por API). Para cada **brecha**,
-   buscar la HU productora en Azure (vigente) y **diseñar su caso** en el lote de ese módulo; no queda como
-   nota. En un repo sin nada, todo es brecha y el orden de construcción dice por dónde empezar.
+6. **Resolver las precondiciones contra sus casos productores** (guía §"Auditoría de precondiciones"):
+   correr `npm run casos:grafo` y, por cada registro que el caso necesita antes, buscar el **caso que lo
+   produce** (`.md` o `.xlsx` de `Casos de Prueba/**`) y enlazarlo por ID. Si no existe → **brecha**:
+   leer su HU vigente en Azure y diseñar **solo el feliz productor** en el lote de su módulo (con
+   `produce`). Nunca «puede preexistir» (hay borrados de BD).
 
 ## Fase 3 — Derivar los casos (según la guía)
 
@@ -185,8 +183,8 @@ Luego entregar:
 3. **Cobertura por capas** por HU: criterios, datos inválidos, bordes, seguridad y no funcional, cada
    una con «X de Y» y su faltante (nunca «100 %» sin decir de qué). Honesto: no marcar cubierto lo no
    diseñado; «no aplica» siempre con razón. Más la tabla de casos por **riesgo**.
-4. **Mapa de precondiciones:** cuántas hay por estado (✅/🟡/❌), el **orden de construcción** y la
-   acción de cada vacío; avisar que los nodos de `Casos de Prueba/_precondiciones/` y `_modulos/` se actualizaron.
+4. **Grafo:** correr `npm run casos:grafo` y reportar cuántas precondiciones hay por estado (✅/🟡/❌), el
+   **orden de construcción**, los felices productores diseñados por brecha y la deuda de tags `@CASO`.
 5. **Preguntas abiertas con dueño:** cada duda con su destinatario (**Analista/Dev**) y **qué casos
    dependen** de la respuesta (en vez de "duda para QA" suelta).
 6. **No hacer push** — a lo sumo `git add` + `git commit` si el usuario lo pide; el `git push`
